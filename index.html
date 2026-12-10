@@ -52,7 +52,7 @@ button,input,select{font:inherit;font-size:16px;color:inherit}
 </style>
 <header class="top">
   <div class="row">
-    <h1>Mis finanzas</h1>
+    <h1>Mis finanzas <small style="font-size:11px;opacity:.6;font-weight:500">v2</small></h1>
     <div class="nav"><button id="prev" aria-label="Mes anterior">‹</button><b id="mesLbl"></b><button id="next" aria-label="Mes siguiente">›</button><button id="hoy">Hoy</button></div>
   </div>
   <div class="hero">
@@ -204,11 +204,13 @@ const esTar=p=>p.metodo==='tarjeta'&&S.tar.some(t=>t.id===p.tarjeta);
 const comprom=t=>S.pla.filter(p=>esTar(p)&&p.tarjeta===t.id).reduce((a,p)=>a+plaRest(p),0);
 const mDiff=(a,b)=>{const[y1,m1]=a.split('-').map(Number),[y2,m2]=b.split('-').map(Number);return(y2-y1)*12+m2-m1};
 let autoBusy=false;
+const dueKs=p=>{const o=[];for(let k=p.inicio;k<=plaFin(p);k=ymAdd(k,1)){if(dOf(k,p.dia)>todayS)break;o.push(k)}return o};
 function autoCargos(){
   if(autoBusy||!db)return;autoBusy=true;
   try{for(const p of S.pla){if(!esTar(p))continue;
-    for(let k=plaFirst(p);k<=plaFin(p);k=ymAdd(k,1)){const f=dOf(k,p.dia);if(f>todayS)break;const ref='pla:'+p.id+':'+k;if(isPaid(ref))continue;
-      save('mov',{id:'cuota-'+p.id+'-'+k,fecha:f,tipo:'gasto',monto:p.cuota,cat:'Cuotas y préstamos',desc:'Cuota '+(mDiff(p.inicio,k)+1)+'/'+p.cuotas+' '+p.desc,metodo:'tarjeta',tarjeta:p.tarjeta,ref,auto:true,cuenta:'',origen:''})}}}
+    const ks=dueKs(p);let need=ks.length-plaPag(p);
+    for(let i=ks.length-1;i>=0&&need>0;i--){const k=ks[i],ref='pla:'+p.id+':'+k;if(isPaid(ref))continue;need--;
+      save('mov',{id:'cuota-'+p.id+'-'+k,fecha:dOf(k,p.dia),tipo:'gasto',monto:p.cuota,cat:'Cuotas y préstamos',desc:'Cuota '+(mDiff(p.inicio,k)+1)+'/'+p.cuotas+' '+p.desc,metodo:'tarjeta',tarjeta:p.tarjeta,ref,auto:true,cuenta:'',origen:''})}}}
   finally{autoBusy=false}
 }
 const plaFin=p=>ymAdd(p.inicio,p.cuotas-1);
@@ -282,7 +284,7 @@ pla(){
   return `<div class="hd"><h2>Compras a plazo</h2><button class="btn pri" data-new="pla">Agregar compra</button></div><div class="cards">${S.pla.map(p=>{const pg=plaPag(p),act=k>=plaFirst(p)&&k<=plaFin(p),ref='pla:'+p.id+':'+k,pd=isPaid(ref);return `<article class="pan"><div class="hd"><h3 style="flex:1">${esc(p.desc)}</h3><button class="btn sm" data-edit="pla" data-id="${esc(p.id)}">Editar</button></div><div class="mut" style="font-size:14px">${[esc(p.tienda||''),p.metodo==='tarjeta'?'cargada a '+esc(tarName(p.tarjeta)):''].filter(Boolean).join(' · ')}</div>
   <div style="display:flex;gap:8px;margin-top:10px"><span style="flex:1">Cuota <b class="num">${fmt(p.cuota)}</b> · día ${esc(p.dia)}</span><span class="mut">${pg}/${p.cuotas}</span></div><div class="bar"><i style="width:${pg/p.cuotas*100}%;background:var(--inc)"></i></div>
   <div style="display:flex;gap:8px;margin-top:10px;font-size:14px"><span style="flex:1">Restante <b class="num">${fmt(plaRest(p))}</b></span><span class="mut">Termina ${MES[+plaFin(p).slice(5)-1].slice(0,3).toLowerCase()} ${plaFin(p).slice(0,4)}</span></div>
-  <div style="margin-top:12px">${esTar(p)?(act?(pd?`<span class="tag">Cuota de ${MES[M]} cargada a la tarjeta ✓</span>`:`<span class="tag amb">Se cargará a la tarjeta el ${fDate(dOf(k,p.dia))}</span>`):`<span class="tag">Sin cuota en ${MES[M]}</span>`)+'<p class="mut" style="font-size:13px;margin:8px 0 0">La cuota se carga sola cada mes a la tarjeta; la pagas al pagar la tarjeta.</p>':act?(pd?`<span class="tag">Cuota de ${MES[M]} pagada ✓</span>`:`<button class="btn sm pri" data-mark="pla" data-id="${esc(p.id)}" data-k="${k}">Pagar cuota de ${MES[M]}</button>`):`<span class="tag">Sin cuota en ${MES[M]}</span>`}</div></article>`}).join('')}</div>
+  <div style="margin-top:12px">${esTar(p)?(k>=p.inicio&&k<=plaFin(p)?(dOf(k,p.dia)<=todayS?`<span class="tag">Cuota de ${MES[M]} cargada a la tarjeta ✓</span>`:`<span class="tag amb">Se cargará a la tarjeta el ${fDate(dOf(k,p.dia))}</span>`):`<span class="tag">Sin cuota en ${MES[M]}</span>`)+'<p class="mut" style="font-size:13px;margin:8px 0 0">La cuota se carga sola cada mes a la tarjeta; la pagas al pagar la tarjeta.</p>':act?(pd?`<span class="tag">Cuota de ${MES[M]} pagada ✓</span>`:`<button class="btn sm pri" data-mark="pla" data-id="${esc(p.id)}" data-k="${k}">Pagar cuota de ${MES[M]}</button>`):`<span class="tag">Sin cuota en ${MES[M]}</span>`}</div></article>`}).join('')}</div>
   ${S.pla.length?'':'<p class="empty pan">Registra compras en cuotas (electrodomésticos, celulares, tasa cero, préstamos): verás cuántas cuotas llevas, cuánto falta y cuándo terminas.</p>'}`;
 },
 fij(){
@@ -344,7 +346,7 @@ pla:{t:'Compra a plazo',f:[
  {k:'inicio',l:'Mes de la primera cuota',ty:'month'},{k:'dia',l:'Día de pago',ty:'number'},
  {k:'metodo',l:'Se paga con',o:()=>Object.entries(MET)},
  {k:'tarjeta',l:'Tarjeta',o:tarOpts,show:v=>v.metodo==='tarjeta',h:()=>'Cada mes, en el día de pago, la cuota se suma sola al saldo de esta tarjeta. Lo pendiente se descuenta de su disponible.'},
- {k:'previas',l:'Cuotas ya pagadas antes de registrarla',ty:'number',h:()=>'Si la compra empezó antes de usar la app. Si su cuota de este mes ya está en el saldo que registraste para la tarjeta, cuéntala aquí también.'}]},
+ {k:'previas',l:'Cuotas ya pagadas antes de registrarla',ty:'number',h:()=>'Cuotas que ya te cobraron y que NO registraste en la app. Con tarjeta: las que ya estaban incluidas en el saldo que pusiste al registrar la tarjeta.'}]},
 fij:{t:'Pago fijo mensual',f:[
  {k:'nombre',l:'Nombre',ph:'Ej. Energía eléctrica'},{k:'monto',l:'Monto aproximado ($)',ty:'number'},
  {k:'dia',l:'Día de pago',ty:'number'},{k:'cat',l:'Categoría',o:()=>CG.map(c=>[c,c])},
@@ -498,7 +500,7 @@ function showLogin(on){$('#login').classList.toggle('on',on);if(on)setTimeout(()
 function login(){$('#lerr').textContent='';auth.signInWithEmailAndPassword($('#le').value.trim(),$('#lp').value).catch(e=>$('#lerr').textContent=authErr(e))}
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();bip=e;inst='available';if(!FS)render()});
 window.addEventListener('appinstalled',()=>{bip=null;inst='';toast('App instalada');if(!FS)render()});
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(rl)return;rl=true;location.reload()})}
 render();
 const st=$('#estado');
 const cfg=window.FIREBASE_CONFIG;
