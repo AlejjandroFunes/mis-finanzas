@@ -52,7 +52,7 @@ button,input,select{font:inherit;font-size:16px;color:inherit}
 </style>
 <header class="top">
   <div class="row">
-    <h1>Mis finanzas <small style="font-size:11px;opacity:.6;font-weight:500">v2</small></h1>
+    <h1>Mis finanzas <small style="font-size:11px;opacity:.6;font-weight:500">v3</small></h1>
     <div class="nav"><button id="prev" aria-label="Mes anterior">‹</button><b id="mesLbl"></b><button id="next" aria-label="Mes siguiente">›</button><button id="hoy">Hoy</button></div>
   </div>
   <div class="hero">
@@ -196,21 +196,35 @@ const invVal=x=>{if(x.valor===undefined||x.valor===null||x.valor==='')return aho
 const totAho=()=>S.aho.filter(x=>x.clase!=='inversion').reduce((a,x)=>a+ahoSaldo(x),0);
 const totInv=()=>S.aho.filter(x=>x.clase==='inversion').reduce((a,x)=>a+invVal(x),0);
 const accName=id=>{const x=S.aho.find(a=>a.id===id);return x?x.nombre:'Cuenta'};
-const saldoTar=t=>{let s=num(t.saldoIni);for(const m of S.mov){if(m.tarjeta!==t.id)continue;if(m.tipo==='gasto'&&m.metodo==='tarjeta')s+=m.monto;if(m.tipo==='pagoTarjeta')s-=m.monto}return Math.round(s*100)/100};
+const r2=x=>Math.round(x*100)/100;
+const cnt=(t,m)=>!(t.fIni&&m.fecha<t.fIni);
+const balAt=(t,d)=>{let s=num(t.saldoIni);for(const m of S.mov){if(m.tarjeta!==t.id||!cnt(t,m)||m.fecha>d)continue;if(m.tipo==='gasto'&&m.metodo==='tarjeta')s+=m.monto;if(m.tipo==='pagoTarjeta')s-=m.monto}return r2(s)};
+const saldoTar=t=>balAt(t,'9999-12-31');
+function ciclo(t){
+  if(!t.corte||!t.pago)return null;
+  const k0=todayS.slice(0,7);let lc=dOf(k0,t.corte);if(lc>todayS)lc=dOf(ymAdd(k0,-1),t.corte);
+  let due=dOf(lc.slice(0,7),t.pago);if(due<=lc)due=dOf(ymAdd(lc.slice(0,7),1),t.pago);
+  let stmt,desde;
+  if(t.fIni&&lc<t.fIni){stmt=(t.corteIni===''||t.corteIni==null)?num(t.saldoIni):num(t.corteIni);desde=t.fIni}
+  else{stmt=balAt(t,lc);desde=lc}
+  let pg=0;for(const m of S.mov)if(m.tarjeta===t.id&&m.tipo==='pagoTarjeta'&&cnt(t,m)&&(m.fecha>desde||(desde===t.fIni&&m.fecha===t.fIni)))pg+=m.monto;
+  return{lc,due,nc:dOf(ymAdd(lc.slice(0,7),1),t.corte),pend:Math.max(0,r2(stmt-pg))};
+}
 const nextDay=d=>{let y=now.getFullYear(),m=now.getMonth();let s=ymk(y,m);let c=dOf(s,d);if(c<todayS){s=ymAdd(s,1);c=dOf(s,d)}return c};
 const plaPag=p=>(p.previas||0)+S.mov.filter(m=>m.ref&&m.ref.startsWith('pla:'+p.id+':')).length;
 const plaFirst=p=>ymAdd(p.inicio,p.previas||0);
 const esTar=p=>p.metodo==='tarjeta'&&S.tar.some(t=>t.id===p.tarjeta);
+const plaDia=p=>{if(esTar(p)){const t=S.tar.find(x=>x.id===p.tarjeta);if(t&&t.corte)return t.corte}return p.dia};
 const comprom=t=>S.pla.filter(p=>esTar(p)&&p.tarjeta===t.id).reduce((a,p)=>a+plaRest(p),0);
 const mDiff=(a,b)=>{const[y1,m1]=a.split('-').map(Number),[y2,m2]=b.split('-').map(Number);return(y2-y1)*12+m2-m1};
 let autoBusy=false;
-const dueKs=p=>{const o=[];for(let k=p.inicio;k<=plaFin(p);k=ymAdd(k,1)){if(dOf(k,p.dia)>todayS)break;o.push(k)}return o};
+const dueKs=p=>{const o=[];for(let k=p.inicio;k<=plaFin(p);k=ymAdd(k,1)){if(dOf(k,plaDia(p))>todayS)break;o.push(k)}return o};
 function autoCargos(){
   if(autoBusy||!db)return;autoBusy=true;
   try{for(const p of S.pla){if(!esTar(p))continue;
     const ks=dueKs(p);let need=ks.length-plaPag(p);
     for(let i=ks.length-1;i>=0&&need>0;i--){const k=ks[i],ref='pla:'+p.id+':'+k;if(isPaid(ref))continue;need--;
-      save('mov',{id:'cuota-'+p.id+'-'+k,fecha:dOf(k,p.dia),tipo:'gasto',monto:p.cuota,cat:'Cuotas y préstamos',desc:'Cuota '+(mDiff(p.inicio,k)+1)+'/'+p.cuotas+' '+p.desc,metodo:'tarjeta',tarjeta:p.tarjeta,ref,auto:true,cuenta:'',origen:''})}}}
+      save('mov',{id:'cuota-'+p.id+'-'+k,fecha:dOf(k,plaDia(p)),tipo:'gasto',monto:p.cuota,cat:'Cuotas y préstamos',desc:'Cuota '+(mDiff(p.inicio,k)+1)+'/'+p.cuotas+' '+p.desc,metodo:'tarjeta',tarjeta:p.tarjeta,ref,auto:true,cuenta:'',origen:''})}}}
   finally{autoBusy=false}
 }
 const plaFin=p=>ymAdd(p.inicio,p.cuotas-1);
@@ -221,7 +235,7 @@ const tarName=id=>{const t=S.tar.find(x=>x.id===id);return t?t.nombre:'Tarjeta'}
 
 function proximos(){
   const out=[],k0=ymk(now.getFullYear(),now.getMonth()),lim=35;
-  for(const t of S.tar){const s=saldoTar(t);if(s<=0||!t.pago)continue;const f=nextDay(t.pago);out.push({f,n:'Pago tarjeta '+t.nombre,m:s,act:'tar',id:t.id})}
+  for(const t of S.tar){const cy=ciclo(t);if(cy){if(cy.pend>0)out.push({f:cy.due,n:'Pago de contado '+t.nombre,m:cy.pend,act:'tar',id:t.id});continue}const s=saldoTar(t);if(s<=0||!t.pago)continue;const f=nextDay(t.pago);out.push({f,n:'Pago tarjeta '+t.nombre,m:s,act:'tar',id:t.id})}
   for(const k of [ymAdd(k0,-1),k0,ymAdd(k0,1)]){
     for(const p of S.pla){if(esTar(p)||k<plaFirst(p)||k>plaFin(p))continue;const ref='pla:'+p.id+':'+k;if(isPaid(ref))continue;out.push({f:dOf(k,p.dia),n:'Cuota '+p.desc,m:p.cuota,act:'pla',id:p.id,k})}
     for(const x of S.fij){if(x.desde&&k<x.desde)continue;const ref='fij:'+x.id+':'+k;if(isPaid(ref))continue;out.push({f:dOf(k,x.dia),n:x.nombre,m:x.monto,act:'fij',id:x.id,k})}
@@ -276,15 +290,15 @@ tar(){
   const tt=S.tar.reduce((a,t)=>a+saldoTar(t)+comprom(t),0),lim=S.tar.reduce((a,t)=>a+num(t.limite),0);
   return `<div class="hd"><h2>Tarjetas de crédito</h2><button class="btn pri" data-new="tar">Agregar tarjeta</button></div>
   ${S.tar.length?`<p class="mut">Deuda en tarjetas (incluye cuotas por cargar): <b class="num">${fmt(tt)}</b>${lim?` de ${fmt(lim)} de límite total (${Math.round(tt/lim*100)}% de uso)`:''}. Procura mantener cada tarjeta bajo 30% de uso y pagar el total antes de la fecha de pago para no generar intereses.</p>`:''}
-  <div class="cards">${S.tar.map(t=>{const s=saldoTar(t),c=comprom(t),l=num(t.limite),u=l?Math.min(100,(s+c)/l*100):0;return `<article class="cc"><div class="bk">${esc(t.banco||'Tarjeta')}</div><h3>${esc(t.nombre)}</h3><div class="sal num">${fmt(s)}</div><div style="font-size:13px;opacity:.85">${l?`Disponible ${fmt(l-s-c)} · ${Math.round(u)}% usado`:'Saldo actual'}${c?`<br>+ ${fmt(c)} en cuotas por cargar`:''}</div>${l?`<div class="bar"><i style="width:${u}%"></i></div>`:''}<div class="dt"><div>Corte<b>Día ${esc(t.corte||'—')}</b></div><div>Pago<b>${t.pago?fDate(nextDay(t.pago)).slice(0,-5):'—'}</b></div><div>Tasa<b>${t.tasa?esc(t.tasa)+'%':'—'}</b></div></div><div class="act"><button data-pay="${esc(t.id)}">Registrar pago</button><button data-edit="tar" data-id="${esc(t.id)}">Editar</button></div></article>`}).join('')}</div>
+  <div class="cards">${S.tar.map(t=>{const s=saldoTar(t),c=comprom(t),l=num(t.limite),u=l?Math.min(100,(s+c)/l*100):0,cy=ciclo(t);return `<article class="cc"><div class="bk">${esc(t.banco||'Tarjeta')}</div><h3>${esc(t.nombre)}</h3>${cy?`<div style="font-size:13px;opacity:.85;margin-top:10px">Pago de contado</div><div class="sal num" style="margin-top:0">${fmt(cy.pend)}</div><div style="font-size:13px">${cy.pend>0?(daysTo(cy.due)<0?'<b>Vencido</b> desde el ':'Pagar antes del ')+fDate(cy.due):'Último estado de cuenta pagado ✓'}</div><div style="font-size:13px;opacity:.85;margin:8px 0 2px">Saldo total ${fmt(s)} · ciclo actual ${fmt(Math.max(0,s-cy.pend))} (corte ${fDate(cy.nc).slice(0,-5)})</div>`:`<div class="sal num">${fmt(s)}</div>`}<div style="font-size:13px;opacity:.85">${l?`Disponible ${fmt(l-s-c)} · ${Math.round(u)}% usado`:'Saldo actual'}${c?`<br>+ ${fmt(c)} en cuotas por cargar`:''}</div>${l?`<div class="bar"><i style="width:${u}%"></i></div>`:''}<div class="dt"><div>Corte<b>Día ${esc(t.corte||'—')}</b></div><div>Pago<b>${cy?fDate(cy.due).slice(0,-5):t.pago?fDate(nextDay(t.pago)).slice(0,-5):'—'}</b></div><div>Tasa<b>${t.tasa?esc(t.tasa)+'%':'—'}</b></div></div><div class="act"><button data-pay="${esc(t.id)}">Registrar pago</button><button data-edit="tar" data-id="${esc(t.id)}">Editar</button></div></article>`}).join('')}</div>
   ${S.tar.length?'':'<p class="empty pan">Agrega tus tarjetas con su día de corte y de pago. Cuando registres un gasto con «Tarjeta de crédito», se suma a su saldo; cuando registres un pago, se descuenta.</p>'}`;
 },
 pla(){
   const k=cur();
   return `<div class="hd"><h2>Compras a plazo</h2><button class="btn pri" data-new="pla">Agregar compra</button></div><div class="cards">${S.pla.map(p=>{const pg=plaPag(p),act=k>=plaFirst(p)&&k<=plaFin(p),ref='pla:'+p.id+':'+k,pd=isPaid(ref);return `<article class="pan"><div class="hd"><h3 style="flex:1">${esc(p.desc)}</h3><button class="btn sm" data-edit="pla" data-id="${esc(p.id)}">Editar</button></div><div class="mut" style="font-size:14px">${[esc(p.tienda||''),p.metodo==='tarjeta'?'cargada a '+esc(tarName(p.tarjeta)):''].filter(Boolean).join(' · ')}</div>
-  <div style="display:flex;gap:8px;margin-top:10px"><span style="flex:1">Cuota <b class="num">${fmt(p.cuota)}</b> · día ${esc(p.dia)}</span><span class="mut">${pg}/${p.cuotas}</span></div><div class="bar"><i style="width:${pg/p.cuotas*100}%;background:var(--inc)"></i></div>
+  <div style="display:flex;gap:8px;margin-top:10px"><span style="flex:1">Cuota <b class="num">${fmt(p.cuota)}</b> · día ${esc(plaDia(p))}${esTar(p)?' (corte)':''}</span><span class="mut">${pg}/${p.cuotas}${esTar(p)?' cargadas':''}</span></div><div class="bar"><i style="width:${pg/p.cuotas*100}%;background:var(--inc)"></i></div>
   <div style="display:flex;gap:8px;margin-top:10px;font-size:14px"><span style="flex:1">Restante <b class="num">${fmt(plaRest(p))}</b></span><span class="mut">Termina ${MES[+plaFin(p).slice(5)-1].slice(0,3).toLowerCase()} ${plaFin(p).slice(0,4)}</span></div>
-  <div style="margin-top:12px">${esTar(p)?(k>=p.inicio&&k<=plaFin(p)?(dOf(k,p.dia)<=todayS?`<span class="tag">Cuota de ${MES[M]} cargada a la tarjeta ✓</span>`:`<span class="tag amb">Se cargará a la tarjeta el ${fDate(dOf(k,p.dia))}</span>`):`<span class="tag">Sin cuota en ${MES[M]}</span>`)+'<p class="mut" style="font-size:13px;margin:8px 0 0">La cuota se carga sola cada mes a la tarjeta; la pagas al pagar la tarjeta.</p>':act?(pd?`<span class="tag">Cuota de ${MES[M]} pagada ✓</span>`:`<button class="btn sm pri" data-mark="pla" data-id="${esc(p.id)}" data-k="${k}">Pagar cuota de ${MES[M]}</button>`):`<span class="tag">Sin cuota en ${MES[M]}</span>`}</div></article>`}).join('')}</div>
+  <div style="margin-top:12px">${esTar(p)?(k>=p.inicio&&k<=plaFin(p)?(dOf(k,plaDia(p))<=todayS?`<span class="tag">Cuota de ${MES[M]} cargada a la tarjeta ✓</span>`:`<span class="tag amb">Se cargará a la tarjeta el ${fDate(dOf(k,plaDia(p)))}</span>`):`<span class="tag">Sin cuota en ${MES[M]}</span>`)+'<p class="mut" style="font-size:13px;margin:8px 0 0">La cuota se carga sola en cada corte de la tarjeta (eso no es pagarla); la pagas al pagar la tarjeta.</p>':act?(pd?`<span class="tag">Cuota de ${MES[M]} pagada ✓</span>`:`<button class="btn sm pri" data-mark="pla" data-id="${esc(p.id)}" data-k="${k}">Pagar cuota de ${MES[M]}</button>`):`<span class="tag">Sin cuota en ${MES[M]}</span>`}</div></article>`}).join('')}</div>
   ${S.pla.length?'':'<p class="empty pan">Registra compras en cuotas (electrodomésticos, celulares, tasa cero, préstamos): verás cuántas cuotas llevas, cuánto falta y cuándo terminas.</p>'}`;
 },
 fij(){
@@ -336,17 +350,19 @@ mov:{t:'Movimiento',f:[
 tar:{t:'Tarjeta de crédito',f:[
  {k:'nombre',l:'Nombre',ph:'Ej. Visa Oro'},{k:'banco',l:'Banco',ph:'Ej. Banco Agrícola'},
  {k:'limite',l:'Límite de crédito ($)',ty:'number'},
- {k:'saldoIni',l:'Saldo que debes hoy ($)',ty:'number',h:()=>'El saldo al registrarla; después se actualiza con tus compras y pagos.'},
  {k:'corte',l:'Día de corte',ty:'number'},{k:'pago',l:'Día límite de pago',ty:'number'},
+ {k:'saldoIni',l:'Saldo total a la fecha ($)',ty:'number',h:()=>'Todo lo que debes: lo del último corte más lo comprado después del corte.'},
+ {k:'corteIni',l:'Pago de contado pendiente del último corte ($)',ty:'number',h:()=>'Lo que te falta pagar del último estado de cuenta. Si ya lo pagaste, pon 0.'},
+ {k:'fIni',l:'Fecha de estos saldos',ty:'date',h:()=>'Las compras y cuotas con esta tarjeta anteriores a esta fecha se dan por incluidas en el saldo.'},
  {k:'tasa',l:'Tasa de interés anual (%)',ty:'number'}]},
 pla:{t:'Compra a plazo',f:[
  {k:'desc',l:'¿Qué compraste?',ph:'Ej. Refrigeradora'},{k:'tienda',l:'Tienda o acreedor',ph:'Ej. Almacenes Tropigas'},
  {k:'total',l:'Monto total financiado ($)',ty:'number'},{k:'cuotas',l:'Número de cuotas',ty:'number'},
  {k:'cuota',l:'Cuota mensual ($)',ty:'number',h:()=>'Si la dejas vacía se calcula: total ÷ cuotas.'},
- {k:'inicio',l:'Mes de la primera cuota',ty:'month'},{k:'dia',l:'Día de pago',ty:'number'},
+ {k:'inicio',l:'Mes de la primera cuota',ty:'month'},{k:'dia',l:'Día de pago',ty:'number',show:v=>v.metodo!=='tarjeta'},
  {k:'metodo',l:'Se paga con',o:()=>Object.entries(MET)},
  {k:'tarjeta',l:'Tarjeta',o:tarOpts,show:v=>v.metodo==='tarjeta',h:()=>'Cada mes, en el día de pago, la cuota se suma sola al saldo de esta tarjeta. Lo pendiente se descuenta de su disponible.'},
- {k:'previas',l:'Cuotas ya pagadas antes de registrarla',ty:'number',h:()=>'Cuotas que ya te cobraron y que NO registraste en la app. Con tarjeta: las que ya estaban incluidas en el saldo que pusiste al registrar la tarjeta.'}]},
+ {k:'previas',l:'Cuotas ya cobradas antes de registrarla',ty:'number',h:()=>'Cuotas que ya te cobraron y que NO registraste en la app. Con tarjeta: las que ya estaban incluidas en el saldo que pusiste al registrar la tarjeta.'}]},
 fij:{t:'Pago fijo mensual',f:[
  {k:'nombre',l:'Nombre',ph:'Ej. Energía eléctrica'},{k:'monto',l:'Monto aproximado ($)',ty:'number'},
  {k:'dia',l:'Día de pago',ty:'number'},{k:'cat',l:'Categoría',o:()=>CG.map(c=>[c,c])},
@@ -409,7 +425,7 @@ function submit(){
     if(isAI(o)){}else if(o.tipo==='pagoTarjeta'){need(o.tarjeta,'Elige la tarjeta');o.cat='Pago de tarjeta';o.desc=o.desc||'';o.metodo='debito'}
     else if(!(o.tipo==='gasto'&&o.metodo==='tarjeta'))o.tarjeta='';
     if(o.tipo==='gasto'&&o.metodo==='tarjeta')need(o.tarjeta,'Elige la tarjeta');}
-  if(kind==='tar'){need(o.nombre,'Escribe el nombre');for(const k of['limite','saldoIni','tasa'])o[k]=num(o[k]);for(const k of['corte','pago'])o[k]=Math.min(31,Math.max(0,parseInt(o[k])||0))}
+  if(kind==='tar'){need(o.nombre,'Escribe el nombre');for(const k of['limite','saldoIni','tasa'])o[k]=num(o[k]);for(const k of['corte','pago'])o[k]=Math.min(31,Math.max(0,parseInt(o[k])||0));o.corteIni=(o.corteIni===''||o.corteIni==null)?'':num(o.corteIni);o.fIni=o.fIni||''}
   if(kind==='pla'){need(o.desc,'Escribe qué compraste');o.total=num(o.total);o.cuotas=parseInt(o.cuotas)||0;need(o.cuotas>0,'Indica el número de cuotas');o.cuota=num(o.cuota)||Math.round(o.total/o.cuotas*100)/100;need(o.cuota>0,'Indica el total o la cuota');need(o.inicio,'Elige el mes de la primera cuota');o.dia=Math.min(31,Math.max(1,parseInt(o.dia)||1));o.previas=Math.max(0,Math.min(o.cuotas,parseInt(o.previas)||0));if(o.metodo!=='tarjeta')o.tarjeta=''}
   if(kind==='fij'){need(o.nombre,'Escribe el nombre');o.monto=num(o.monto);o.dia=Math.min(31,Math.max(1,parseInt(o.dia)||1));if(o.metodo!=='tarjeta')o.tarjeta=''}
   if(kind==='aho'){need(o.nombre,'Escribe el nombre');for(const k of['saldoIni','meta','tasa'])o[k]=num(o[k])}
@@ -445,7 +461,7 @@ async function exportXLS(){
   const rs=[];const ys=[...new Set(S.mov.map(m=>m.fecha.slice(0,4)))].sort();
   for(const y of ys)MES.forEach((n,i)=>{const t=tot(movsMes(y+'-'+p2(i+1)));if(t.i||t.g||t.p||t.a)rs.push({Año:+y,Mes:n,Ingresos:t.i,Gastos:t.g,Balance:t.b,'Ahorro/inversión neto':t.a,'Pagos a tarjetas':t.p})});
   X.utils.book_append_sheet(wb,X.utils.json_to_sheet(rs),'Resumen mensual');
-  X.utils.book_append_sheet(wb,X.utils.json_to_sheet(S.tar.map(t=>({Tarjeta:t.nombre,Banco:t.banco,Límite:t.limite,'Saldo actual':saldoTar(t),'En cuotas por cargar':comprom(t),'Día de corte':t.corte,'Día de pago':t.pago,'Tasa anual %':t.tasa}))),'Tarjetas');
+  X.utils.book_append_sheet(wb,X.utils.json_to_sheet(S.tar.map(t=>({Tarjeta:t.nombre,Banco:t.banco,Límite:t.limite,'Saldo actual':saldoTar(t),'En cuotas por cargar':comprom(t),'Pago de contado':ciclo(t)?ciclo(t).pend:'','Fecha límite':ciclo(t)?ciclo(t).due:'','Día de corte':t.corte,'Día de pago':t.pago,'Tasa anual %':t.tasa}))),'Tarjetas');
   X.utils.book_append_sheet(wb,X.utils.json_to_sheet(S.pla.map(p=>({Compra:p.desc,Tienda:p.tienda,Total:p.total,Cuotas:p.cuotas,Cuota:p.cuota,'Primera cuota':p.inicio,'Última cuota':plaFin(p),Pagadas:plaPag(p),Restante:plaRest(p)}))),'Compras a plazo');
   X.utils.book_append_sheet(wb,X.utils.json_to_sheet(S.fij.map(x=>({Pago:x.nombre,Monto:x.monto,Día:x.dia,Categoría:x.cat,'Forma de pago':MET[x.metodo]||''}))),'Pagos fijos');
   X.utils.book_append_sheet(wb,X.utils.json_to_sheet(S.aho.map(x=>({Nombre:x.nombre,Clase:x.clase==='inversion'?'Inversión':'Ahorro',Tipo:x.tipo||'',Institución:x.institucion||'','Saldo / valor actual':x.clase==='inversion'?invVal(x):ahoSaldo(x),'Capital invertido':x.clase==='inversion'?invInv(x):'',Meta:x.meta||'','Fecha meta':x.fechaMeta||'','Tasa anual %':x.tasa||'',Vencimiento:x.vence||''}))),'Ahorros e inversiones');
@@ -470,9 +486,9 @@ document.addEventListener('click',e=>{
   if(b.id==='inst'){if(bip){bip.prompt();bip.userChoice.finally(()=>{bip=null;inst='';render()})}return}
   if(b.id==='out'){auth&&auth.signOut();return}
   if(b.id==='forgot'){const em=$('#le').value.trim();if(!em){$('#lerr').textContent='Escribe tu correo primero.';return}auth.sendPasswordResetEmail(em).then(()=>toast('Te enviamos un correo para cambiar la contraseña')).catch(e=>$('#lerr').textContent=authErr(e));return}
-  if(d.new){const def={mov:defMov(),tar:{},aho:{clase:d.clase},pla:{inicio:cur(),metodo:'efectivo',dia:now.getDate()},fij:{cat:CG[3],metodo:'efectivo',desde:cur()}}[d.new];openForm(d.new,def,true);return}
+  if(d.new){const def={mov:defMov(),tar:{fIni:todayS},aho:{clase:d.clase},pla:{inicio:cur(),metodo:'efectivo',dia:now.getDate()},fij:{cat:CG[3],metodo:'efectivo',desde:cur()}}[d.new];openForm(d.new,def,true);return}
   if(d.edit){const it=S[d.edit].find(x=>x.id===d.id);if(it)openForm(d.edit,it,false);return}
-  if(d.pay){const t=S.tar.find(x=>x.id===d.pay);openForm('mov',{...defMov(),tipo:'pagoTarjeta',tarjeta:d.pay,monto:t?Math.max(0,saldoTar(t)):''},true);return}
+  if(d.pay){const t=S.tar.find(x=>x.id===d.pay),cy=t&&ciclo(t);openForm('mov',{...defMov(),tipo:'pagoTarjeta',tarjeta:d.pay,monto:cy&&cy.pend>0?cy.pend:(t?Math.max(0,saldoTar(t)):'')},true);return}
   if(d.mark){markPaid(d.mark,d.id,d.k);return}
   if(d.y){Y=+d.y;render();return}
   if(d.m!==undefined&&b.tagName==='TR'){M=+d.m;tab='resumen';render();return}
